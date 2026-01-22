@@ -1,0 +1,162 @@
+OUT_HTML = "client_relationship_network.html"
+
+INJECT_UI = r"""
+<style>
+  #sidepanel {
+    position: fixed; top: 10px; right: 10px;
+    width: 360px; height: 280px;
+    background: #fff;
+    border: 1px solid #ccc;
+    padding: 10px;
+    overflow: auto;
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+    z-index: 999999;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+    border-radius: 6px;
+  }
+  #sidepanel .hdr {
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  #details {
+    white-space: pre-wrap;
+    user-select: text;
+    margin: 0;
+  }
+  #copybtn {
+    margin-top: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  #visHtmlTooltip {
+    position: fixed;
+    z-index: 1000000;
+    background: #fff;
+    border: 1px solid #ccc;
+    padding: 8px 10px;
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+    display: none;
+    max-width: 420px;
+    pointer-events: none;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+    border-radius: 6px;
+  }
+</style>
+
+<div id="sidepanel">
+  <div class="hdr">Selected node</div>
+  <pre id="details"></pre>
+  <button id="copybtn">Copy</button>
+</div>
+
+<div id="visHtmlTooltip"></div>
+
+<script>
+(function() {
+  function getNodesDataSet() {
+    // Most PyVis templates define `nodes` (vis.DataSet)
+    if (typeof nodes !== "undefined" && nodes && typeof nodes.get === "function") return nodes;
+    // Fallback: internal
+    if (typeof network !== "undefined" && network && network.body && network.body.data && network.body.data.nodes)
+      return network.body.data.nodes;
+    return null;
+  }
+
+  function getEdgesDataSet() {
+    if (typeof edges !== "undefined" && edges && typeof edges.get === "function") return edges;
+    if (typeof network !== "undefined" && network && network.body && network.body.data && network.body.data.edges)
+      return network.body.data.edges;
+    return null;
+  }
+
+  const tooltip = document.getElementById("visHtmlTooltip");
+  const detailsEl = document.getElementById("details");
+  const copyBtn = document.getElementById("copybtn");
+
+  function showTooltip(html, x, y) {
+    if (!html) { tooltip.style.display = "none"; return; }
+    tooltip.innerHTML = html; // <-- enables HTML rendering
+    tooltip.style.left = (x + 12) + "px";
+    tooltip.style.top  = (y + 12) + "px";
+    tooltip.style.display = "block";
+  }
+
+  function hideTooltip() {
+    tooltip.style.display = "none";
+  }
+
+  function copyText() {
+    const text = detailsEl.innerText || "";
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+  }
+
+  copyBtn.addEventListener("click", copyText);
+
+  // Wait until PyVis' `network` exists
+  const wait = setInterval(function() {
+    if (typeof network === "undefined" || !network) return;
+    clearInterval(wait);
+
+    // NODE hover tooltip (HTML)
+    network.on("hoverNode", function(params) {
+      const nds = getNodesDataSet();
+      if (!nds) return;
+      const node = nds.get(params.node);
+      const html = (node && node.title) ? node.title : "";
+      const x = params.event.pointer.DOM.x;
+      const y = params.event.pointer.DOM.y;
+      showTooltip(html, x, y);
+    });
+    network.on("blurNode", hideTooltip);
+
+    // EDGE hover tooltip (HTML)
+    network.on("hoverEdge", function(params) {
+      const eds = getEdgesDataSet();
+      if (!eds) return;
+      const edge = eds.get(params.edge);
+      const html = (edge && edge.title) ? edge.title : "";
+      const x = params.event.pointer.DOM.x;
+      const y = params.event.pointer.DOM.y;
+      showTooltip(html, x, y);
+    });
+    network.on("blurEdge", hideTooltip);
+
+    // Click node -> populate copyable side panel
+    network.on("click", function(params) {
+      if (!params.nodes || params.nodes.length === 0) return;
+      const nodeId = params.nodes[0];
+      const nds = getNodesDataSet();
+      if (!nds) return;
+      const node = nds.get(nodeId);
+      const details = (node && node.data_details) ? node.data_details : ("Node: " + nodeId);
+      detailsEl.innerText = details;
+    });
+
+    // Optional: hide tooltip while dragging/zooming
+    network.on("dragStart", hideTooltip);
+    network.on("zoom", hideTooltip);
+  }, 30);
+})();
+</script>
+"""
+
+html_str = net.generate_html()
+html_str = html_str.replace("</body>", INJECT_UI + "\n</body>")
+
+with open(OUT_HTML, "w", encoding="utf-8") as f:
+    f.write(html_str)
+
+print(f"Wrote: {OUT_HTML}")
